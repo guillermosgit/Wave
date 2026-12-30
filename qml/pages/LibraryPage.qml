@@ -11,6 +11,20 @@ Page {
 
     property string query: ""
 
+    // What the list shows: the library, or what the search found.
+    readonly property var entries: query === "" ? spotifyBrowser.home : spotifyBrowser.searchResults
+    onEntriesChanged: updateRows()
+
+    // The list keeps one model whose rows are replaced, rather than getting a
+    // new model each time. With a new model a list always makes its first row
+    // the current one, which takes the focus from the search field and closes
+    // the keyboard while the user is typing.
+    function updateRows() {
+        rows.clear()
+        for (var i = 0; i < entries.length; i++)
+            rows.append({ "position": i })
+    }
+
     function open(item) {
         switch (item.kind) {
         case "liked":
@@ -47,6 +61,7 @@ Page {
     }
 
     Component.onCompleted: {
+        updateRows()
         if (spotifyBrowser.home.length === 0)
             spotifyBrowser.refreshHome()
     }
@@ -57,10 +72,16 @@ Page {
         onTriggered: spotifyBrowser.search(page.query)
     }
 
+    ListModel {
+        id: rows
+    }
+
     SilicaListView {
         id: listView
         anchors.fill: parent
-        model: page.query === "" ? spotifyBrowser.home : spotifyBrowser.searchResults
+        model: rows
+        // No current row, or new rows would take the focus from the search field.
+        currentIndex: -1
 
         header: Column {
             width: listView.width
@@ -137,36 +158,38 @@ Page {
         delegate: ListItem {
             id: row
 
-            property bool isHeader: modelData.kind === "header"
+            // Empty for a moment while the rows are being replaced.
+            readonly property var entry: page.entries[model.position] || ({})
+            property bool isHeader: entry.kind === "header"
 
             width: listView.width
             contentHeight: isHeader ? Theme.itemSizeExtraSmall : Theme.itemSizeMedium
             enabled: !isHeader
-            onClicked: page.open(modelData)
-            menu: modelData.followed === true ? followedMenu : null
+            onClicked: page.open(row.entry)
+            menu: row.entry.followed === true ? followedMenu : null
 
             Component {
                 id: followedMenu
                 ContextMenu {
                     MenuItem {
                         text: qsTr("Play")
-                        onClicked: page.play(modelData)
+                        onClicked: page.play(row.entry)
                     }
                     MenuItem {
                         text: qsTr("Show songs")
-                        onClicked: page.showSongs(modelData)
+                        onClicked: page.showSongs(row.entry)
                     }
                     MenuItem {
                         text: qsTr("Remove")
-                        visible: modelData.added === true
-                        onClicked: spotifyBrowser.removeAddedPlaylist(modelData.id)
+                        visible: row.entry.added === true
+                        onClicked: spotifyBrowser.removeAddedPlaylist(row.entry.id)
                     }
                 }
             }
 
             SectionHeader {
                 visible: row.isHeader
-                text: modelData.name
+                text: row.entry.name || ""
             }
 
             Row {
@@ -181,8 +204,8 @@ Page {
                     anchors.verticalCenter: parent.verticalCenter
                     width: visible ? height : 0
                     height: Theme.itemSizeSmall
-                    source: modelData.image
-                    visible: modelData.image !== ""
+                    source: row.entry.image || ""
+                    visible: !!row.entry.image
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                 }
@@ -193,14 +216,14 @@ Page {
 
                     Label {
                         width: parent.width
-                        text: modelData.name
+                        text: row.entry.name || ""
                         color: row.highlighted ? Theme.highlightColor : Theme.primaryColor
                         truncationMode: TruncationMode.Fade
                     }
 
                     Label {
                         width: parent.width
-                        text: modelData.subtitle
+                        text: row.entry.subtitle || ""
                         font.pixelSize: Theme.fontSizeExtraSmall
                         color: row.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
                         truncationMode: TruncationMode.Fade
