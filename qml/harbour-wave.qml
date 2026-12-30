@@ -3,6 +3,7 @@
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 import Amber.Mpris 1.0
+import Wave 1.0
 import "pages"
 
 ApplicationWindow {
@@ -29,6 +30,16 @@ ApplicationWindow {
     MprisPlayer {
         id: mprisPlayer
 
+        // After a long pause Spotify forgets what was playing, and then there
+        // is nothing to resume. Playback can still be moved to this phone,
+        // which picks the music up again, so keep Play working from the car.
+        readonly property bool canResumeHere: spotifyAuth.loggedIn && !spotifyPlayer.active
+                                              && librespot.state === Librespot.Running
+
+        function resumeHere() {
+            spotifyPlayer.transferToDeviceNamed(librespot.deviceName)
+        }
+
         serviceName: "harbour-wave"
         identity: "Wave"
         desktopEntry: "harbour-wave"
@@ -36,11 +47,11 @@ ApplicationWindow {
         // MPRIS clients read CanControl once and don't expect it to change, so keep
         // it true and enable the individual actions instead.
         canControl: true
-        canPlay: spotifyAuth.loggedIn && spotifyPlayer.active
-        canPause: canPlay
-        canGoNext: canPlay
-        canGoPrevious: canPlay
-        canSeek: canPlay && spotifyPlayer.seekable
+        canPlay: canPause || canResumeHere
+        canPause: spotifyAuth.loggedIn && spotifyPlayer.active
+        canGoNext: canPause
+        canGoPrevious: canPause
+        canSeek: canPause && spotifyPlayer.seekable
         canRaise: true
 
         playbackStatus: !spotifyPlayer.active ? Mpris.Stopped
@@ -62,9 +73,9 @@ ApplicationWindow {
         // Here "position" is the one being asked for, not the property above.
         onSetPositionRequested: spotifyPlayer.seek(position)
 
-        onPlayRequested: spotifyPlayer.play()
+        onPlayRequested: canResumeHere ? resumeHere() : spotifyPlayer.play()
         onPauseRequested: spotifyPlayer.pause()
-        onPlayPauseRequested: spotifyPlayer.togglePlay()
+        onPlayPauseRequested: canResumeHere ? resumeHere() : spotifyPlayer.togglePlay()
         onNextRequested: spotifyPlayer.next()
         onPreviousRequested: spotifyPlayer.previous()
         onRaiseRequested: appService.activate()
