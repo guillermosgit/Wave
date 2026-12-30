@@ -4,6 +4,7 @@
 
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
 #include <QDebug>
 
 namespace {
@@ -49,8 +50,30 @@ bool AppService::activateRunningInstance()
     return true;
 }
 
+void AppService::askToResume()
+{
+    const QDBusMessage call = QDBusMessage::createMethodCall(QLatin1String(ServiceName),
+                                                             QLatin1String(ObjectPath),
+                                                             QLatin1String(InterfaceName),
+                                                             QStringLiteral("resume"));
+    // Long enough for D-Bus to start Wave first.
+    QDBusPendingCallWatcher *watcher = new QDBusPendingCallWatcher(
+                QDBusConnection::sessionBus().asyncCall(call, 60000));
+    QObject::connect(watcher, &QDBusPendingCallWatcher::finished, watcher, [watcher]() {
+        if (watcher->isError())
+            qWarning() << "Could not ask Wave to resume:" << watcher->error().message();
+        watcher->deleteLater();
+    });
+}
+
 void AppService::activate()
 {
     qDebug() << "Activation requested by a new launch";
     emit activateRequested();
+}
+
+void AppService::resume()
+{
+    qDebug() << "Asked to carry on with the last music";
+    emit resumeRequested();
 }

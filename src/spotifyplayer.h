@@ -5,6 +5,7 @@
 
 #include <QByteArray>
 #include <QElapsedTimer>
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -93,6 +94,11 @@ public:
     // Plays loose tracks, e.g. liked songs or search results.
     Q_INVOKABLE void playTracks(const QStringList &trackUris, const QString &startUri = QString());
 
+    // Carries on with the last music on the named device: the session Spotify
+    // still has or, once it has forgotten that, what Wave remembers of it.
+    // Leaves music that is already playing alone, here or on another device.
+    void resumeLast(const QString &deviceName);
+
 signals:
     void pollingChanged();
     void pollIntervalChanged();
@@ -109,6 +115,13 @@ private:
     void applyDevices(const QByteArray &data);
     void checkSaved();
     void setSaved(bool saved);
+    // Keeps what is playing in the settings, for resumeLast().
+    void remember(const QString &contextUri, const QString &trackUri);
+    void tryResume();
+    void resumeOnDevice(const QString &deviceId, bool sessionAlive);
+    // Sends the first of the requests, and the next one if Spotify refuses it.
+    void sendResume(const QString &deviceId, const QList<QByteArray> &bodies);
+    void finishResume();
     // Records where the song is and when that was true.
     void setProgress(int positionMs);
 
@@ -133,6 +146,19 @@ private:
     QString m_trackId;
     bool m_saved;
     QVariantList m_devices;
+
+    // What was last written by remember().
+    QString m_lastContext;
+    QString m_lastTrack;
+    bool m_lastPlaying;
+    QElapsedTimer m_sinceRemembered;
+    // The songs of playTracks(), which Spotify does not report back.
+    QStringList m_looseTracks;
+
+    QString m_resumeDevice; // Empty when not resuming.
+    int m_resumeTriesLeft;
+    int m_resumeTry; // Answers to an earlier try are ignored.
+    QTimer m_resumeTimer;
 };
 
 #endif // SPOTIFYPLAYER_H

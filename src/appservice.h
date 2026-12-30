@@ -20,12 +20,16 @@ public:
     bool registerInstance();
     // Asks the instance that owns the name to show its window.
     static bool activateRunningInstance();
+    // Asks Wave to carry on with the last music, starting it if it is closed.
+    static void askToResume();
 
 public slots:
     Q_SCRIPTABLE void activate();
+    Q_SCRIPTABLE void resume();
 
 signals:
     void activateRequested();
+    void resumeRequested();
 };
 
 #endif // APPSERVICE_H

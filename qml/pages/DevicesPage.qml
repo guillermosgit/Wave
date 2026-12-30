@@ -85,6 +85,11 @@ Page {
                 onClicked: pageStack.push(Qt.resolvedUrl("AccountPage.qml"))
             }
             MenuItem {
+                text: qsTr("Car")
+                visible: librespot.available
+                onClicked: pageStack.push(Qt.resolvedUrl("CarPage.qml"))
+            }
+            MenuItem {
                 text: qsTr("Forget phone playback login")
                 visible: librespot.available
                 onClicked: librespot.logout()

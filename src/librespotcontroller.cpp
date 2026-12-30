@@ -129,6 +129,12 @@ void LibrespotController::logout()
         start();
 }
 
+void LibrespotController::restart()
+{
+    if (m_enabled)
+        start(); // Does nothing while it is running.
+}
+
 void LibrespotController::start()
 {
     if (m_process.state() != QProcess::NotRunning)

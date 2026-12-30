@@ -1,6 +1,6 @@
 Name:       harbour-wave
 Summary:    Unofficial Spotify client for Sailfish OS
-Version:    0.2.8
+Version:    0.2.9
 Release:    1
 License:    GPL-3.0-or-later
 Source0:    %{name}-%{version}.tar.bz2
@@ -33,10 +33,25 @@ desktop-file-install --delete-original \
     --dir %{buildroot}%{_datadir}/applications \
     %{buildroot}%{_datadir}/applications/*.desktop
 
+install -d %{buildroot}/usr/lib/systemd/user/user-session.target.wants
+ln -s ../harbour-wave-car.service \
+    %{buildroot}/usr/lib/systemd/user/user-session.target.wants/harbour-wave-car.service
+
+%post
+systemctl-user daemon-reload >/dev/null 2>&1 || :
+systemctl-user restart harbour-wave-car.service >/dev/null 2>&1 || :
+
+%preun
+if [ "$1" = 0 ]; then
+    systemctl-user stop harbour-wave-car.service >/dev/null 2>&1 || :
+fi
+
 %files
 %defattr(-,root,root,-)
 %{_bindir}/%{name}
 %{_datadir}/licenses/%{name}
 %{_datadir}/%{name}
 %{_datadir}/applications/%{name}.desktop
+/usr/lib/systemd/user/harbour-wave-car.service
+/usr/lib/systemd/user/user-session.target.wants/harbour-wave-car.service
 %{_datadir}/icons/hicolor/*/apps/%{name}.png

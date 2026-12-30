@@ -4,7 +4,7 @@ TARGET = harbour-wave
 
 CONFIG += sailfishapp c++11
 
-isEmpty(VERSION): VERSION = 0.2.8
+isEmpty(VERSION): VERSION = 0.2.9
 
 # The version reaches the code through a generated header rather than a define,
 # so that changing it recompiles what uses it. A define lives in the Makefile,
@@ -20,6 +20,8 @@ QT += dbus network
 
 SOURCES += \
     src/appservice.cpp \
+    src/carresume.cpp \
+    src/carwatcher.cpp \
     src/librespotcontroller.cpp \
     src/main.cpp \
     src/settings.cpp \
@@ -30,6 +32,8 @@ SOURCES += \
 
 HEADERS += \
     src/appservice.h \
+    src/carresume.h \
+    src/carwatcher.h \
     src/librespotcontroller.h \
     src/settings.h \
     src/spotifyapi.h \
@@ -43,6 +47,7 @@ DISTFILES += \
     qml/pages/AboutPage.qml \
     qml/pages/AccountPage.qml \
     qml/pages/AddPlaylistDialog.qml \
+    qml/pages/CarPage.qml \
     qml/pages/DevicesPage.qml \
     qml/pages/LibraryPage.qml \
     qml/pages/MadeForYouPage.qml \
@@ -57,6 +62,11 @@ SAILFISHAPP_ICONS = 86x86 108x108 128x128 172x172
 license.files = LICENSE
 license.path = /usr/share/licenses/$$TARGET
 INSTALLS += license
+
+# Waits for the car's Bluetooth while Wave is closed.
+carservice.files = harbour-wave-car.service
+carservice.path = /usr/lib/systemd/user
+INSTALLS += carservice
 
 # librespot plays audio on the phone. It is built separately with
 # scripts/build-librespot.sh <arch>; pass LIBRESPOT_BIN=<path> to use another

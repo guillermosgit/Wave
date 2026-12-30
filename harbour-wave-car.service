@@ -1,0 +1,10 @@
+[Unit]
+Description=Wave: carry on with the music when the car connects
+
+[Service]
+ExecStart=/usr/bin/harbour-wave --watch-car
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=user-session.target

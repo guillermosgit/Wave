@@ -46,6 +46,9 @@ public:
     QString loginUrl() const { return m_loginUrl; }
     QString lastError() const { return m_lastError; }
 
+    // Starts the receiver again after it stopped by itself, e.g. without network.
+    void restart();
+
     // Forgets the receiver's cached Spotify login.
     Q_INVOKABLE void logout();
 

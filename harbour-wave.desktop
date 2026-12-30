@@ -16,4 +16,6 @@ X-Nemo-Single-Instance=no
 # which is what silently replaced Wave on one user's phone during a system update.
 OrganizationName=harbour-wave
 ApplicationName=harbour-wave
+# How D-Bus starts Wave when the car connects (CarWatcher): without a window.
+ExecDBus=/usr/bin/harbour-wave --background
 Permissions=Internet;Audio

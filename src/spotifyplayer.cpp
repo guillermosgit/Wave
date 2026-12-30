@@ -2,17 +2,24 @@
 
 #include "spotifyplayer.h"
 #include "spotifyapi.h"
+#include "settings.h"
 #include "spotifyauth.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSettings>
 #include <QVariantMap>
 
 namespace {
 
 // Spotify reports the new playback state a moment after a command succeeds.
 const int CommandSettleMs = 700;
+// How often the position in the song is written down while it plays.
+const int RememberMs = 30000;
+// Resuming in the car waits for the network and for the receiver to show up.
+const int ResumeRetryMs = 6000;
+const int ResumeTries = 20;
 
 // Since February 2026 the library endpoints take Spotify URIs rather than ids,
 // and one /me/library replaces the per-type paths such as /me/tracks.
@@ -34,7 +41,16 @@ SpotifyPlayer::SpotifyPlayer(SpotifyApi *api, SpotifyAuth *auth, QObject *parent
     , m_seekable(false)
     , m_shuffle(false)
     , m_saved(false)
+    , m_lastPlaying(false)
+    , m_resumeTriesLeft(0)
+    , m_resumeTry(0)
 {
+    m_looseTracks = QSettings(settingsFile(), QSettings::IniFormat)
+            .value(QStringLiteral("last/tracks")).toStringList();
+    m_resumeTimer.setSingleShot(true);
+    m_resumeTimer.setInterval(ResumeRetryMs);
+    connect(&m_resumeTimer, &QTimer::timeout, this, &SpotifyPlayer::tryResume);
+
     // A login made before Wave asked for user-library-modify cannot tell
     // whether a song is liked, so ask again once the permission arrives.
     connect(m_auth, &SpotifyAuth::libraryWriteChanged, this, &SpotifyPlayer::checkSaved);
@@ -49,6 +65,11 @@ SpotifyPlayer::SpotifyPlayer(SpotifyApi *api, SpotifyAuth *auth, QObject *parent
             applyState(QJsonObject());
             m_devices.clear();
             emit devicesChanged();
+            finishResume();
+            m_looseTracks.clear();
+            m_lastContext.clear();
+            m_lastTrack.clear();
+            QSettings(settingsFile(), QSettings::IniFormat).remove(QStringLiteral("last"));
         }
     });
 }
@@ -235,6 +256,7 @@ void SpotifyPlayer::playTracks(const QStringList &trackUris, const QString &star
 {
     if (trackUris.isEmpty())
         return;
+    m_looseTracks = trackUris;
 
     QJsonArray uris;
     for (const QString &uri : trackUris)
@@ -288,6 +310,9 @@ void SpotifyPlayer::applyState(const QJsonObject &state)
     m_shuffle = state.value("shuffle_state").toBool();
     m_deviceName = state.value("device").toObject().value("name").toString();
     emit playbackChanged();
+
+    remember(state.value("context").toObject().value("uri").toString(),
+             item.value("uri").toString());
 
     // Podcast episodes cannot be liked, so they keep an empty track id.
     const QString trackId = item.value("type").toString() == QLatin1String("episode")
@@ -357,4 +382,137 @@ void SpotifyPlayer::applyDevices(const QByteArray &data)
         m_devices.append(map);
     }
     emit devicesChanged();
+}
+
+void SpotifyPlayer::remember(const QString &contextUri, const QString &trackUri)
+{
+    if (trackUri.isEmpty())
+        return;
+    if (contextUri == m_lastContext && trackUri == m_lastTrack && m_playing == m_lastPlaying
+            && m_sinceRemembered.isValid() && m_sinceRemembered.elapsed() < RememberMs) {
+        return;
+    }
+    m_lastContext = contextUri;
+    m_lastTrack = trackUri;
+    m_lastPlaying = m_playing;
+    m_sinceRemembered.start();
+
+    // Without a playlist or album, only songs Wave started itself are known.
+    QStringList tracks;
+    if (contextUri.isEmpty() && m_looseTracks.contains(trackUri))
+        tracks = m_looseTracks;
+
+    QSettings settings(settingsFile(), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("last/context"), contextUri);
+    settings.setValue(QStringLiteral("last/track"), trackUri);
+    settings.setValue(QStringLiteral("last/positionMs"), m_progressMs);
+    settings.setValue(QStringLiteral("last/tracks"), tracks);
+}
+
+void SpotifyPlayer::resumeLast(const QString &deviceName)
+{
+    m_resumeDevice = deviceName;
+    m_resumeTriesLeft = ResumeTries;
+    tryResume();
+}
+
+void SpotifyPlayer::finishResume()
+{
+    m_resumeDevice.clear();
+    m_resumeTimer.stop();
+    ++m_resumeTry;
+}
+
+void SpotifyPlayer::tryResume()
+{
+    if (m_resumeDevice.isEmpty())
+        return;
+    if (m_resumeTriesLeft-- <= 0) {
+        emit errorOccurred(tr("Could not carry on with the music in the car."));
+        finishResume();
+        return;
+    }
+
+    // The next try comes unless this one gets all the way, whatever stops it.
+    m_resumeTimer.start();
+    const int attempt = ++m_resumeTry;
+    m_api->get(QStringLiteral("/me/player?additional_types=track,episode"),
+               [this, attempt](int status, const QByteArray &data) {
+        if (attempt != m_resumeTry || (status != 200 && status != 204))
+            return;
+        const QJsonObject state = status == 200 ? QJsonDocument::fromJson(data).object() : QJsonObject();
+        if (state.value("is_playing").toBool()) {
+            applyState(state);
+            finishResume();
+            return;
+        }
+        const bool sessionAlive = state.value("item").isObject();
+        m_api->get(QStringLiteral("/me/player/devices"),
+                   [this, attempt, sessionAlive](int status, const QByteArray &data) {
+            if (attempt != m_resumeTry || status != 200)
+                return;
+            applyDevices(data);
+            for (const QVariant &value : m_devices) {
+                const QVariantMap device = value.toMap();
+                if (device.value("name").toString() == m_resumeDevice
+                        && !device.value("restricted").toBool()) {
+                    resumeOnDevice(device.value("id").toString(), sessionAlive);
+                    return;
+                }
+            }
+        });
+    });
+}
+
+void SpotifyPlayer::resumeOnDevice(const QString &deviceId, bool sessionAlive)
+{
+    QList<QByteArray> bodies;
+    const QSettings settings(settingsFile(), QSettings::IniFormat);
+    const QString context = settings.value(QStringLiteral("last/context")).toString();
+    const QString track = settings.value(QStringLiteral("last/track")).toString();
+    const int position = settings.value(QStringLiteral("last/positionMs")).toInt();
+
+    if (!sessionAlive && !track.isEmpty()) {
+        const QJsonObject offset { { "uri", track } };
+        if (!context.isEmpty()) {
+            bodies << QJsonDocument(QJsonObject { { "context_uri", context }, { "offset", offset },
+                                                  { "position_ms", position } })
+                      .toJson(QJsonDocument::Compact);
+            // A daily mix may have dropped the song since.
+            bodies << QJsonDocument(QJsonObject { { "context_uri", context } })
+                      .toJson(QJsonDocument::Compact);
+        }
+        QStringList tracks = settings.value(QStringLiteral("last/tracks")).toStringList();
+        if (!tracks.contains(track))
+            tracks = QStringList { track };
+        bodies << QJsonDocument(QJsonObject { { "uris", QJsonArray::fromStringList(tracks) },
+                                              { "offset", offset }, { "position_ms", position } })
+                  .toJson(QJsonDocument::Compact);
+    }
+    sendResume(deviceId, bodies);
+}
+
+void SpotifyPlayer::sendResume(const QString &deviceId, const QList<QByteArray> &bodies)
+{
+    const int attempt = m_resumeTry;
+    const auto answered = [this, attempt, deviceId, bodies](int status, const QByteArray &) {
+        if (attempt != m_resumeTry)
+            return;
+        if (status >= 200 && status < 300) {
+            finishResume();
+            QTimer::singleShot(CommandSettleMs, this, &SpotifyPlayer::refresh);
+        } else if (!bodies.isEmpty() && (status == 400 || status == 403 || status == 404)) {
+            sendResume(deviceId, bodies.mid(1));
+        }
+    };
+
+    if (bodies.isEmpty()) {
+        // Spotify still has the session, or there is nothing better to go by.
+        const QJsonObject body { { "device_ids", QJsonArray { deviceId } }, { "play", true } };
+        m_api->send("PUT", QStringLiteral("/me/player"),
+                    QJsonDocument(body).toJson(QJsonDocument::Compact), answered);
+    } else {
+        m_api->send("PUT", QStringLiteral("/me/player/play?device_id=") + deviceId,
+                    bodies.first(), answered);
+    }
 }

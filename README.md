@@ -77,6 +77,14 @@ tapped twice, and a line above them says which:
    developer app. It is only needed once.
 3. When it says "Ready", Wave moves playback to the phone, where it appears as **Wave**.
 
+### In the car
+
+Wave can carry on with the last music when the car's Bluetooth connects, even
+when Wave is closed. Open **Devices**, pull down to **Car**, turn on **Play when
+the car connects** and fill in the car's Bluetooth name. A small service
+(`harbour-wave-car.service`) waits for that name; other Bluetooth devices do
+nothing. Music that is already playing on another device is left alone.
+
 ## Building
 
 Wave is built with the [Sailfish SDK](https://docs.sailfishos.org/Tools/Sailfish_SDK/).
@@ -139,12 +147,15 @@ cd /path/to/Wave/build && mb2 -t SailfishOS-5.1.0.11EA-aarch64 build ..
 | `src/spotifyplayer.*` | Playback state and Spotify Connect commands through the Web API |
 | `src/spotifybrowser.*` | Playlists, saved albums, liked songs and search |
 | `src/librespotcontroller.*` | Runs librespot as the on-device Spotify Connect receiver |
+| `src/carwatcher.*` | The service that notices the car's Bluetooth |
+| `src/carresume.*` | Resumes the music in the car, and its settings |
 | `src/appservice.*` | Single instance and window activation over D-Bus |
 | `qml/pages/LibraryPage.qml` | Library and search; the page Wave opens on |
 | `qml/pages/TrackListPage.qml` | Songs of a playlist, album or liked songs |
 | `qml/pages/PlayerPage.qml` | Now playing and playback controls |
 | `qml/pages/AccountPage.qml` | Client ID setup and login |
 | `qml/pages/AddPlaylistDialog.qml` | Adding a playlist Spotify's API does not list |
+| `qml/pages/CarPage.qml` | Playing when the car connects |
 | `qml/pages/DevicesPage.qml` | Play on this phone, and choosing the Spotify Connect device |
 | `qml/cover/CoverPage.qml` | App cover with play/pause and next actions |
 | `scripts/build-librespot.sh` | Cross-builds librespot for Sailfish OS aarch64 and armv7hl |
