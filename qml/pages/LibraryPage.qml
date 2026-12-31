@@ -44,7 +44,7 @@ Page {
             pageStack.push(Qt.resolvedUrl("TrackListPage.qml"))
             break
         case "track":
-            spotifyPlayer.playTracks([item.uri], item.uri)
+            spotifyPlayer.playSong(item.uri)
             pageStack.push(Qt.resolvedUrl("PlayerPage.qml"))
             break
         }

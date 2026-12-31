@@ -2,6 +2,7 @@
 
 #include "spotifybrowser.h"
 #include "spotifyapi.h"
+#include "spotifyplayer.h"
 #include "settings.h"
 
 #include <QJsonArray>
@@ -325,8 +326,8 @@ void SpotifyBrowser::loadLikedSongs()
             return;
         }
         const QJsonArray entries = QJsonDocument::fromJson(data).object().value("items").toArray();
-        // Liked songs have no playlist context, so they are played as loose tracks.
-        setTracks(tracksFrom(entries, true), tr("Liked songs"), QString());
+        setTracks(tracksFrom(entries, true), tr("Liked songs"),
+                  m_userId.isEmpty() ? QString() : SpotifyPlayer::likedContext(m_userId));
     });
 }
 

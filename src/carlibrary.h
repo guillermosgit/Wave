@@ -82,8 +82,8 @@ private:
     struct Play {
         bool waiting = false;
         int id = 0;
-        QList<QJsonObject> bodies;
-        QStringList looseTracks;
+        QString context;
+        QString track;
         Reply reply;
     };
 
@@ -102,10 +102,15 @@ private:
     QJsonObject makeAnswer(const QString &title, const QString &context, const QJsonArray &items) const;
     void remember(const QString &uri, const QJsonObject &answer);
 
-    void startPlaying(const QList<QJsonObject> &bodies, const QStringList &looseTracks,
-                      const Reply &reply);
+    // Fills in m_userId, which stays empty if Spotify does not say.
+    void findUser(const std::function<void()> &done);
+    void startPlaying(const QString &context, const QString &track, const Reply &reply);
     void findReceiver(int id, int attempts);
     void sendPlay(int id, const QString &deviceId);
+    // Plays the picked song without the list it was picked from.
+    void sendSong(int id, const QString &deviceId);
+    void sendBody(int id, const QString &deviceId, const QJsonObject &body,
+                  const std::function<void()> &refused);
     void finishPlay(const QString &error);
 
     SpotifyApi *m_api;

@@ -159,20 +159,9 @@ void appendSection(QJsonArray *items, const QString &title, const QJsonArray &se
         items->append(item);
 }
 
-QStringList trackUris(const QJsonObject &answer)
+QJsonObject contextBody(const QString &context, const QString &track)
 {
-    QStringList uris;
-    for (const QJsonValue &value : answer.value("items").toArray()) {
-        const QJsonObject item = value.toObject();
-        if (item.value("kind").toString() == QLatin1String("track"))
-            uris << item.value("uri").toString();
-    }
-    return uris;
-}
-
-QJsonObject looseBody(const QStringList &tracks, const QString &track)
-{
-    QJsonObject body { { "uris", QJsonArray::fromStringList(tracks) } };
+    QJsonObject body { { "context_uri", context } };
     if (!track.isEmpty())
         body.insert("offset", QJsonObject { { "uri", track } });
     return body;
@@ -415,17 +404,22 @@ QString CarLibrary::library()
         });
     };
 
-    if (!m_userId.isEmpty()) {
-        fetchLists();
-        return QString();
-    }
     // Needed to tell the user's own playlists from the ones they follow.
-    m_api->get(QStringLiteral("/me"), [this, fetchLists](int status, const QByteArray &data) {
+    findUser(fetchLists);
+    return QString();
+}
+
+void CarLibrary::findUser(const std::function<void()> &done)
+{
+    if (!m_userId.isEmpty()) {
+        done();
+        return;
+    }
+    m_api->get(QStringLiteral("/me"), [this, done](int status, const QByteArray &data) {
         if (status == 200)
             m_userId = parse(data).value("id").toString();
-        fetchLists();
+        done();
     });
-    return QString();
 }
 
 QString CarLibrary::open(const QString &uri)
@@ -618,49 +612,30 @@ QString CarLibrary::play(const QString &context, const QString &track)
     if (!canAsk(reply))
         return QString();
 
-    const auto playLoose = [this, track, reply](const QStringList &tracks) {
-        QList<QJsonObject> bodies { looseBody(tracks, track) };
-        // In case Spotify finds the list too long: the part from the song on.
-        if (tracks.size() > PageSize)
-            bodies << looseBody(tracks.mid(qMax(0, tracks.indexOf(track)), PageSize), track);
-        startPlaying(bodies, tracks, reply);
-    };
-
-    if (isLikedContext(context) || (isKind(context, "artist") && !track.isEmpty())) {
-        // These have no order Spotify could start in the middle of.
-        load(context, [track, reply, playLoose](const QJsonObject &answer) {
-            QStringList tracks = trackUris(answer);
-            if (!track.isEmpty() && !tracks.contains(track))
-                tracks = QStringList { track };
-            if (tracks.isEmpty())
-                reply(answer.contains("error") ? answer : failure(tr("There is nothing to play here")));
+    if (context == QLatin1String(Liked)) {
+        findUser([this, track, reply]() {
+            // Without the account's name, a song still plays from its album.
+            if (m_userId.isEmpty() && track.isEmpty())
+                reply(failure(tr("Could not reach Spotify")));
             else
-                playLoose(tracks);
+                startPlaying(m_userId.isEmpty() ? QString() : SpotifyPlayer::likedContext(m_userId), track, reply);
         });
-    } else if (context.isEmpty() || context == QLatin1String(Queue)) {
-        if (track.isEmpty()) {
-            reply(failure(tr("There is nothing to play here")));
-            return QString();
-        }
-        const QStringList loose = m_player->looseTracks();
-        playLoose(context == QLatin1String(Queue) && loose.contains(track) ? loose : QStringList { track });
+    } else if (context == QLatin1String(Queue) || (isKind(context, "artist") && !track.isEmpty())) {
+        // Playing an artist only knows a few songs, and starts another one
+        // when the song that was picked is not among them.
+        startPlaying(QString(), track, reply);
     } else {
-        QJsonObject body { { "context_uri", context } };
-        QList<QJsonObject> bodies;
-        if (!track.isEmpty()) {
-            body.insert("offset", QJsonObject { { "uri", track } });
-            bodies << body << looseBody(QStringList { track }, QString());
-        } else {
-            bodies << body;
-        }
-        startPlaying(bodies, QStringList(), reply);
+        startPlaying(context, track, reply);
     }
     return QString();
 }
 
-void CarLibrary::startPlaying(const QList<QJsonObject> &bodies, const QStringList &looseTracks,
-                              const Reply &reply)
+void CarLibrary::startPlaying(const QString &context, const QString &track, const Reply &reply)
 {
+    if (context.isEmpty() && track.isEmpty()) {
+        reply(failure(tr("There is nothing to play here")));
+        return;
+    }
     if (!m_librespot->available()) {
         reply(failure(tr("This Wave cannot play on the phone")));
         return;
@@ -670,8 +645,8 @@ void CarLibrary::startPlaying(const QList<QJsonObject> &bodies, const QStringLis
         finishPlay(tr("Another song was chosen"));
 
     m_playing.waiting = true;
-    m_playing.bodies = bodies;
-    m_playing.looseTracks = looseTracks;
+    m_playing.context = context;
+    m_playing.track = track;
     m_playing.reply = reply;
     m_playTimeout.start();
     // A resume for the car that is still under way must not take over later.
@@ -721,20 +696,51 @@ void CarLibrary::findReceiver(int id, int attempts)
 
 void CarLibrary::sendPlay(int id, const QString &deviceId)
 {
-    if (id != m_playing.id || m_playing.bodies.isEmpty())
+    if (id != m_playing.id)
         return;
-    const QByteArray body = QJsonDocument(m_playing.bodies.takeFirst()).toJson(QJsonDocument::Compact);
-    m_api->send("PUT", QStringLiteral("/me/player/play?device_id=") + deviceId, body,
-                [this, id, deviceId](int status, const QByteArray &) {
+    if (!m_playing.context.isEmpty()) {
+        sendBody(id, deviceId, contextBody(m_playing.context, m_playing.track), [this, id, deviceId]() {
+            if (m_playing.track.isEmpty())
+                finishPlay(tr("Spotify would not play this"));
+            else
+                sendSong(id, deviceId);
+        });
+    } else {
+        sendSong(id, deviceId);
+    }
+}
+
+void CarLibrary::sendSong(int id, const QString &deviceId)
+{
+    m_player->findAlbum(m_playing.track, [this, id, deviceId](const QString &album) {
+        if (id != m_playing.id)
+            return;
+        const auto refused = [this]() { finishPlay(tr("Spotify would not play this")); };
+        const QJsonObject alone { { "uris", QJsonArray { m_playing.track } } };
+        if (album.isEmpty()) {
+            sendBody(id, deviceId, alone, refused);
+            return;
+        }
+        sendBody(id, deviceId, contextBody(album, m_playing.track), [this, id, deviceId, alone, refused]() {
+            sendBody(id, deviceId, alone, refused);
+        });
+    });
+}
+
+void CarLibrary::sendBody(int id, const QString &deviceId, const QJsonObject &body,
+                          const std::function<void()> &refused)
+{
+    m_api->send("PUT", QStringLiteral("/me/player/play?device_id=") + deviceId,
+                QJsonDocument(body).toJson(QJsonDocument::Compact),
+                [this, id, refused](int status, const QByteArray &) {
         if (id != m_playing.id)
             return;
         if (status >= 200 && status < 300) {
-            m_player->playbackStarted(m_playing.looseTracks);
+            m_player->playbackStarted(m_playing.track);
             emit started();
             finishPlay(QString());
-        } else if (status >= 400 && status < 500 && status != 401 && status != 429
-                   && !m_playing.bodies.isEmpty()) {
-            sendPlay(id, deviceId);
+        } else if (status >= 400 && status < 500 && status != 401 && status != 429) {
+            refused();
         } else {
             finishPlay(status == 0 ? tr("Could not reach Spotify") : tr("Spotify would not play this"));
         }
@@ -747,7 +753,6 @@ void CarLibrary::finishPlay(const QString &error)
     m_playTimeout.stop();
     m_playing.waiting = false;
     m_playing.reply = Reply();
-    m_playing.bodies.clear();
     ++m_playing.id; // Answers still on their way are for nobody.
     if (reply)
         reply(error.isEmpty() ? QJsonObject() : failure(error));

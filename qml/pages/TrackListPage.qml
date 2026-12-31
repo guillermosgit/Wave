@@ -7,8 +7,8 @@ Page {
     id: page
 
     function playFrom(trackUri) {
-        // Playlists and albums keep playing past the loaded tracks; loose
-        // tracks (liked songs) are sent to Spotify as a list.
+        // Playlists, albums and liked songs keep playing past the loaded
+        // tracks; a list without a context is sent to Spotify as it is.
         if (spotifyBrowser.tracksContext !== "")
             spotifyPlayer.playContext(spotifyBrowser.tracksContext, trackUri)
         else

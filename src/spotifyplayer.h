@@ -12,6 +12,8 @@
 #include <QTimer>
 #include <QVariantList>
 
+#include <functional>
+
 class QJsonObject;
 class SpotifyApi;
 class SpotifyAuth;
@@ -91,7 +93,10 @@ public:
                                            bool onlyIfIdle = false);
     // Plays a playlist or album, optionally starting at one of its tracks.
     Q_INVOKABLE void playContext(const QString &contextUri, const QString &trackUri = QString());
-    // Plays loose tracks, e.g. liked songs or search results.
+    // Plays one song, and the rest of its album after it. librespot 0.8 cannot
+    // play a song that comes without a playlist or album.
+    Q_INVOKABLE void playSong(const QString &trackUri);
+    // Plays loose tracks, on receivers that can.
     Q_INVOKABLE void playTracks(const QStringList &trackUris, const QString &startUri = QString());
 
     // Carries on with the last music on the named device: the session Spotify
@@ -99,13 +104,17 @@ public:
     // Leaves music that is already playing alone, here or on another device.
     void resumeLast(const QString &deviceName);
     void cancelResume() { finishResume(); }
-    // Playback was started by CarLibrary, of these songs if they have no context.
-    void playbackStarted(const QStringList &looseTracks);
+    // Playback was started by CarLibrary, of this song unless it is empty.
+    void playbackStarted(const QString &trackUri);
+    // Answers with the album of a song, or the show of an episode; empty if
+    // Spotify does not say.
+    void findAlbum(const QString &trackUri, const std::function<void(const QString &albumUri)> &done);
+    // What Spotify's own apps play Liked songs from.
+    static QString likedContext(const QString &userId);
     // What is playing now, empty when nothing is.
     QString trackUri() const { return m_active ? m_trackUri : QString(); }
     // What played last, also before Wave was started.
     QString lastContext() const;
-    QStringList looseTracks() const { return m_looseTracks; }
 
 signals:
     void pollingChanged();
@@ -124,7 +133,8 @@ private:
     void checkSaved();
     void setSaved(bool saved);
     // Keeps what is playing in the settings, for resumeLast().
-    void remember(const QString &contextUri, const QString &trackUri);
+    void remember(const QString &contextUri, const QString &trackUri, const QString &albumUri);
+    void refreshUntilPlaying(const QString &trackUri, int attempts);
     void tryResume();
     void resumeOnDevice(const QString &deviceId, bool sessionAlive);
     // Sends the first of the requests, and the next one if Spotify refuses it.

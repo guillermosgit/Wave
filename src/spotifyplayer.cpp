@@ -15,6 +15,9 @@ namespace {
 
 // Spotify reports the new playback state a moment after a command succeeds.
 const int CommandSettleMs = 700;
+// A receiver that was just switched on takes longer.
+const int StartCheckMs = 2000;
+const int StartChecks = 6;
 // How often the position in the song is written down while it plays.
 const int RememberMs = 30000;
 // Resuming in the car waits for the network and for the receiver to show up.
@@ -252,6 +255,32 @@ void SpotifyPlayer::playContext(const QString &contextUri, const QString &trackU
     emit playbackChanged();
 }
 
+void SpotifyPlayer::playSong(const QString &trackUri)
+{
+    findAlbum(trackUri, [this, trackUri](const QString &album) {
+        if (album.isEmpty())
+            playTracks(QStringList { trackUri }, trackUri);
+        else
+            playContext(album, trackUri);
+    });
+}
+
+void SpotifyPlayer::findAlbum(const QString &trackUri, const std::function<void(const QString &)> &done)
+{
+    const bool episode = trackUri.startsWith(QLatin1String("spotify:episode:"));
+    m_api->get((episode ? QStringLiteral("/episodes/") : QStringLiteral("/tracks/"))
+               + trackUri.section(QLatin1Char(':'), -1),
+               [episode, done](int status, const QByteArray &data) {
+        const QJsonObject item = status == 200 ? QJsonDocument::fromJson(data).object() : QJsonObject();
+        done(item.value(episode ? "show" : "album").toObject().value("uri").toString());
+    });
+}
+
+QString SpotifyPlayer::likedContext(const QString &userId)
+{
+    return QStringLiteral("spotify:user:%1:collection").arg(userId);
+}
+
 void SpotifyPlayer::playTracks(const QStringList &trackUris, const QString &startUri)
 {
     if (trackUris.isEmpty())
@@ -313,7 +342,8 @@ void SpotifyPlayer::applyState(const QJsonObject &state)
 
     m_trackUri = item.value("uri").toString();
     remember(state.value("context").toObject().value("uri").toString(),
-             item.value("uri").toString());
+             item.value("uri").toString(),
+             (album.isEmpty() ? item.value("show").toObject() : album).value("uri").toString());
 
     // Podcast episodes cannot be liked, so they keep an empty track id.
     const QString trackId = item.value("type").toString() == QLatin1String("episode")
@@ -385,7 +415,7 @@ void SpotifyPlayer::applyDevices(const QByteArray &data)
     emit devicesChanged();
 }
 
-void SpotifyPlayer::remember(const QString &contextUri, const QString &trackUri)
+void SpotifyPlayer::remember(const QString &contextUri, const QString &trackUri, const QString &albumUri)
 {
     if (trackUri.isEmpty())
         return;
@@ -406,6 +436,7 @@ void SpotifyPlayer::remember(const QString &contextUri, const QString &trackUri)
     QSettings settings(settingsFile(), QSettings::IniFormat);
     settings.setValue(QStringLiteral("last/context"), contextUri);
     settings.setValue(QStringLiteral("last/track"), trackUri);
+    settings.setValue(QStringLiteral("last/album"), albumUri);
     settings.setValue(QStringLiteral("last/positionMs"), m_progressMs);
     settings.setValue(QStringLiteral("last/tracks"), tracks);
 }
@@ -415,11 +446,21 @@ QString SpotifyPlayer::lastContext() const
     return QSettings(settingsFile(), QSettings::IniFormat).value(QStringLiteral("last/context")).toString();
 }
 
-void SpotifyPlayer::playbackStarted(const QStringList &looseTracks)
+void SpotifyPlayer::playbackStarted(const QString &trackUri)
 {
-    if (!looseTracks.isEmpty())
-        m_looseTracks = looseTracks;
     QTimer::singleShot(CommandSettleMs, this, &SpotifyPlayer::refresh);
+    refreshUntilPlaying(trackUri, StartChecks);
+}
+
+void SpotifyPlayer::refreshUntilPlaying(const QString &trackUri, int attempts)
+{
+    QTimer::singleShot(StartCheckMs, this, [this, trackUri, attempts]() {
+        if (m_active && m_playing && !m_trackUri.isEmpty() && (trackUri.isEmpty() || m_trackUri == trackUri))
+            return;
+        refresh();
+        if (attempts > 1)
+            refreshUntilPlaying(trackUri, attempts - 1);
+    });
 }
 
 void SpotifyPlayer::resumeLast(const QString &deviceName)
@@ -493,6 +534,13 @@ void SpotifyPlayer::resumeOnDevice(const QString &deviceId, bool sessionAlive)
                       .toJson(QJsonDocument::Compact);
             // A daily mix may have dropped the song since.
             bodies << QJsonDocument(QJsonObject { { "context_uri", context } })
+                      .toJson(QJsonDocument::Compact);
+        }
+        // The receiver on the phone cannot play songs without a list.
+        const QString album = settings.value(QStringLiteral("last/album")).toString();
+        if (!album.isEmpty() && album != context) {
+            bodies << QJsonDocument(QJsonObject { { "context_uri", album }, { "offset", offset },
+                                                  { "position_ms", position } })
                       .toJson(QJsonDocument::Compact);
         }
         QStringList tracks = settings.value(QStringLiteral("last/tracks")).toStringList();
