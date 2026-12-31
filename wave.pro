@@ -4,7 +4,7 @@ TARGET = harbour-wave
 
 CONFIG += sailfishapp c++11
 
-isEmpty(VERSION): VERSION = 0.2.9
+isEmpty(VERSION): VERSION = 0.2.10
 
 # The version reaches the code through a generated header rather than a define,
 # so that changing it recompiles what uses it. A define lives in the Makefile,
@@ -20,6 +20,7 @@ QT += dbus network
 
 SOURCES += \
     src/appservice.cpp \
+    src/carlibrary.cpp \
     src/carresume.cpp \
     src/carwatcher.cpp \
     src/librespotcontroller.cpp \
@@ -32,6 +33,7 @@ SOURCES += \
 
 HEADERS += \
     src/appservice.h \
+    src/carlibrary.h \
     src/carresume.h \
     src/carwatcher.h \
     src/librespotcontroller.h \

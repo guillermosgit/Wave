@@ -148,6 +148,7 @@ cd /path/to/Wave/build && mb2 -t SailfishOS-5.1.0.11EA-aarch64 build ..
 | `src/spotifybrowser.*` | Playlists, saved albums, liked songs and search |
 | `src/librespotcontroller.*` | Runs librespot as the on-device Spotify Connect receiver |
 | `src/carwatcher.*` | The service that notices the car's Bluetooth |
+| `src/carlibrary.*` | Browsing and searching from a car screen, over D-Bus |
 | `src/carresume.*` | Resumes the music in the car, and its settings |
 | `src/appservice.*` | Single instance and window activation over D-Bus |
 | `qml/pages/LibraryPage.qml` | Library and search; the page Wave opens on |

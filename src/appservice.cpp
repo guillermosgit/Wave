@@ -29,10 +29,10 @@ bool AppService::registerInstance()
     // Without a session bus (e.g. started over SSH) there is nothing to coordinate with.
     if (!bus.isConnected())
         return true;
-    if (!bus.registerService(QLatin1String(ServiceName)))
-        return false;
+    // The object goes first: a call that made D-Bus start Wave is delivered the
+    // moment the name is there.
     bus.registerObject(QLatin1String(ObjectPath), this, QDBusConnection::ExportScriptableSlots);
-    return true;
+    return bus.registerService(QLatin1String(ServiceName));
 }
 
 bool AppService::activateRunningInstance()

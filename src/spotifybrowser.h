@@ -40,6 +40,7 @@ public:
     QString tracksContext() const { return m_tracksContext; }
     QString tracksError() const { return m_tracksError; }
     bool busy() const { return m_busy; }
+    QVariantList addedItems() const;
 
     Q_INVOKABLE void refreshHome();
     Q_INVOKABLE void search(const QString &query);
@@ -74,7 +75,6 @@ private:
     void loadAddedPlaylists();
     void saveAddedPlaylists();
     void fetchAddedPlaylistName(const QString &id);
-    QVariantList addedItems() const;
     void setTracks(const QVariantList &tracks, const QString &title, const QString &context,
                    const QString &error = QString());
     void setBusy(bool busy);

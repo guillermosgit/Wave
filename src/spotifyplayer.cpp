@@ -311,6 +311,7 @@ void SpotifyPlayer::applyState(const QJsonObject &state)
     m_deviceName = state.value("device").toObject().value("name").toString();
     emit playbackChanged();
 
+    m_trackUri = item.value("uri").toString();
     remember(state.value("context").toObject().value("uri").toString(),
              item.value("uri").toString());
 
@@ -407,6 +408,18 @@ void SpotifyPlayer::remember(const QString &contextUri, const QString &trackUri)
     settings.setValue(QStringLiteral("last/track"), trackUri);
     settings.setValue(QStringLiteral("last/positionMs"), m_progressMs);
     settings.setValue(QStringLiteral("last/tracks"), tracks);
+}
+
+QString SpotifyPlayer::lastContext() const
+{
+    return QSettings(settingsFile(), QSettings::IniFormat).value(QStringLiteral("last/context")).toString();
+}
+
+void SpotifyPlayer::playbackStarted(const QStringList &looseTracks)
+{
+    if (!looseTracks.isEmpty())
+        m_looseTracks = looseTracks;
+    QTimer::singleShot(CommandSettleMs, this, &SpotifyPlayer::refresh);
 }
 
 void SpotifyPlayer::resumeLast(const QString &deviceName)

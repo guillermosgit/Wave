@@ -31,7 +31,7 @@ void SpotifyApi::get(const QString &path, Callback done)
 
 void SpotifyApi::send(const QByteArray &verb, const QString &path, const QByteArray &body, Callback done)
 {
-    if (m_rateLimitedUntil.isValid() && QDateTime::currentDateTimeUtc() < m_rateLimitedUntil) {
+    if (rateLimited()) {
         if (verb != "GET")
             emit errorOccurred(tr("Spotify asked Wave to slow down. Try again in a moment."));
         return;
@@ -64,6 +64,11 @@ void SpotifyApi::send(const QByteArray &verb, const QString &path, const QByteAr
             handleReply(reply, done);
         });
     });
+}
+
+bool SpotifyApi::rateLimited() const
+{
+    return m_rateLimitedUntil.isValid() && QDateTime::currentDateTimeUtc() < m_rateLimitedUntil;
 }
 
 void SpotifyApi::handleReply(QNetworkReply *reply, const Callback &done)

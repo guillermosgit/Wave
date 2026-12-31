@@ -30,6 +30,9 @@ public:
     void get(const QString &path, Callback done);
     void send(const QByteArray &verb, const QString &path, const QByteArray &body, Callback done);
 
+    // While Spotify limits Wave, requests are dropped without an answer.
+    bool rateLimited() const;
+
 signals:
     void errorOccurred(const QString &message);
 

@@ -98,6 +98,14 @@ public:
     // still has or, once it has forgotten that, what Wave remembers of it.
     // Leaves music that is already playing alone, here or on another device.
     void resumeLast(const QString &deviceName);
+    void cancelResume() { finishResume(); }
+    // Playback was started by CarLibrary, of these songs if they have no context.
+    void playbackStarted(const QStringList &looseTracks);
+    // What is playing now, empty when nothing is.
+    QString trackUri() const { return m_active ? m_trackUri : QString(); }
+    // What played last, also before Wave was started.
+    QString lastContext() const;
+    QStringList looseTracks() const { return m_looseTracks; }
 
 signals:
     void pollingChanged();
@@ -144,6 +152,7 @@ private:
     bool m_shuffle;
     QString m_deviceName;
     QString m_trackId;
+    QString m_trackUri;
     bool m_saved;
     QVariantList m_devices;
 
